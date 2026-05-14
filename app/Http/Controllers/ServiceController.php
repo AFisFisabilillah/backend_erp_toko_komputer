@@ -37,6 +37,10 @@ class ServiceController extends Controller
             $query->where('status', $request->status);
         }
 
+        if ($request->type) {
+            $query->where('type', $request->type);
+        }
+
         if ($request->from && $request->to) {
             $query->whereBetween('created_at', [
                 $request->from,
@@ -58,7 +62,44 @@ class ServiceController extends Controller
             ->latest()
             ->paginate($request->per_page ?? 10);
 
-        return ServiceResource::collection($services);
+        $countServiceByCategory=Service::query()
+            ->select('status', DB::raw('count(id) as total'))
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
+        $sumRevenueFromService = Service::select('type')
+            ->selectRaw('SUM(total_cost) as total')
+            ->groupBy('type')
+            ->pluck('total', 'type');
+
+        $countServiceByType = Service::select('type')
+            ->selectRaw('COUNT(*) as total')
+            ->groupBy('type')
+            ->pluck('total', 'type');
+
+
+
+        return ServiceResource::collection($services)->additional([
+            "meta" => [
+                "count_by_status" => [
+                    "received" => $countServiceByCategory['received'] ?? 0,
+                    "process" => $countServiceByCategory['process'] ?? 0,
+                    "done" => $countServiceByCategory['done'] ?? 0,
+                    "taken" => $countServiceByCategory['taken'] ?? 0,
+                    "cancelled" => $countServiceByCategory['cancelled'] ?? 0,
+                ],
+                "type" =>[
+                    "handphone" => [
+                        "total" => $countServiceByType['handphone'] ?? 0,
+                        "revenue" => $sumRevenueFromService['handphone'] ?? 0
+                    ],
+                    "laptop" => [
+                        "total" => $countServiceByType['laptop'] ?? 0,
+                        "revenue" => $sumRevenueFromService['laptop'] ?? 0,
+                ]
+
+            ]
+        ]]);
     }
 
     public function store(ServiceRequest $request)

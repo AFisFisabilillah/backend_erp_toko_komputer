@@ -4,8 +4,9 @@ namespace App\Exports;
 
 use App\Models\Service;
 use Maatwebsite\Excel\Concerns\FromCollection;
+use Maatwebsite\Excel\Concerns\WithHeadings;
 
-class ServiceExport implements FromCollection
+class ServiceExport implements FromCollection, WithHeadings
 {
     /**
     * @return \Illuminate\Support\Collection
@@ -14,6 +15,7 @@ class ServiceExport implements FromCollection
     {
         return Service::select(
             'service_code',
+            'type',
             'customer_name',
             'laptop_brand',
             'total_cost',
@@ -26,6 +28,7 @@ class ServiceExport implements FromCollection
     {
         return [
             'Kode Servis',
+            'Tipe',
             'Customer',
             'Laptop',
             'Total',

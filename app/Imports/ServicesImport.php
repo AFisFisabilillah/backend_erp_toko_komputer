@@ -20,6 +20,7 @@ class ServicesImport implements ToModel,WithHeadingRow,WithCalculatedFormulas
         return new Service([
             'service_code' => $row['service_code']
                 ?? 'SRV-' . now()->format('YmdHis') . '-' . Str::upper(Str::random(4)),
+            'type'           => $row['type'] ?? 'laptop',
             'customer_name'  => $row['customer_name'],
             'customer_phone' => $row['customer_phone'],
             'laptop_brand'   => $row['laptop_brand'],

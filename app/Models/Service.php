@@ -11,6 +11,7 @@ class Service extends Model
     use SoftDeletes;
     protected $fillable = [
         'service_code',
+        'type',
         'customer_name',
         'customer_phone',
         'laptop_brand',

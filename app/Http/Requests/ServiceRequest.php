@@ -22,6 +22,7 @@ class ServiceRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'type' => ['required', 'in:laptop,handphone'],
             'customer_name' => ['required'],
             'customer_phone' => ['required'],
             'laptop_brand' => ['required'],

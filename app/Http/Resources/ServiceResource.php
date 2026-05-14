@@ -22,6 +22,7 @@ class ServiceResource extends JsonResource
         return [
             'id' => $this->id,
             'service_code' => $this->service_code,
+            'type' => $this->type,
             'customer_name' => $this->customer_name,
             'customer_phone' => $this->customer_phone,
             'laptop_brand' => $this->laptop_brand,
