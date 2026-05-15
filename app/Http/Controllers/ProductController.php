@@ -27,9 +27,12 @@ class ProductController extends Controller
             });
         }
 
+        $direction = \request('sort', 'desc');
+        if(in_array($direction, ['asc', 'desc'])) {
+            $query->orderBy('created_at', $direction);
+        }
 
 
-        // Range harga
         if ($min = request('min_price')) {
             $query->where('price', '>=', $min);
         }
