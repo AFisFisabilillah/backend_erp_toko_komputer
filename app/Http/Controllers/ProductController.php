@@ -20,8 +20,10 @@ class ProductController extends Controller
         // Search fulltext
         if ($search = request('search')) {
             $query->where(function ($q) use ($search) {
-                $q->whereFullText(['name', 'description', 'brand'], $search)
-                    ->orWhere('sku', $search);
+                $q->whereFullText([ 'description', 'brand'], $search)
+                    ->orWhere('sku', $search)
+                    ->orWhere('name','LIKE', $search."%");
+
             });
         }
 
