@@ -17,7 +17,6 @@ class ProductController extends Controller
     {
         $query = Product::query();
 
-        // Search fulltext
         if ($search = request('search')) {
             $query->where(function ($q) use ($search) {
                 $q->whereFullText([ 'description', 'brand'], $search)
@@ -27,9 +26,11 @@ class ProductController extends Controller
             });
         }
 
-        $direction = \request('sort', 'desc');
-        if(in_array($direction, ['asc', 'desc'])) {
-            $query->orderBy('created_at', $direction);
+        $sort=\request('sort', 'created_at');
+        $allowedSorts = ['created_at','price', 'stok'];
+        $direction = \request('direction', 'desc');
+        if(in_array($direction, ['asc', 'desc']) && in_array($sort, $allowedSorts)) {
+            $query->orderBy($sort, $direction);
         }
 
 
