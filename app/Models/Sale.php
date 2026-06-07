@@ -12,11 +12,18 @@ class Sale extends Model
     protected $fillable = [
         'invoice_number',
         'customer_name',
+        'subtotal_price',
+        'discount_type',
+        'discount_value',
+        'discount_amount',
         'total_price',
         'payment_method',
     ];
 
     protected $casts = [
+        'subtotal_price' => 'integer',
+        'discount_value' => 'integer',
+        'discount_amount' => 'integer',
         'total_price' => 'integer',
     ];
 
@@ -24,7 +31,15 @@ class Sale extends Model
     public function products()
     {
         return $this->belongsToMany(Product::class, 'sale_items')
-            ->withPivot('qty', 'price', 'subtotal');
+            ->withPivot(
+                'qty',
+                'price',
+                'subtotal_before_discount',
+                'discount_type',
+                'discount_value',
+                'discount_amount',
+                'subtotal'
+            );
     }
 
     /**

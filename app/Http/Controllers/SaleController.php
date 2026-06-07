@@ -7,12 +7,12 @@ use App\Http\Requests\SaleRequest;
 use App\Http\Resources\SaleDetailResource;
 use App\Http\Resources\SaleResource;
 use App\Imports\SaleImport;
-use App\Imports\ServicesImport;
 use App\Models\Product;
 use App\Models\Sale;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 class SaleController extends Controller
@@ -61,80 +61,71 @@ class SaleController extends Controller
 
     public function store(SaleRequest $request)
     {
-        $data  = $request->validated();
+        $data = $request->validated();
 
-        $sale = Sale::create([
-            'invoice_number' => 'INV-'. now()->format('YmdHis') . '-' . Str::upper(Str::random(4)),
-            'customer_name' => $request->customer_name,
-            'payment_method' => $request->payment_method,
-            'total_price' => 0
-        ]);
-
-        $total = 0;
-        foreach ($request->products as $item) {
-            $product = Product::findOrFail($item['product_id']);
-            if ($product->stok < $item['qty']) {
-                return response()->json([
-                    'message' => "Stok {$product->name} tidak cukup"
-                ], 422);
-            }
-
-            $subtotal = $product->price * $item['qty'];
-            $total += $subtotal;
-
-            $product->decrement('stok', $item['qty']);
-
-            $sale->products()->attach($product->id, [
-                'qty' => $item['qty'],
-                'price' => $product->price,
-                'subtotal' => $subtotal
+        return DB::transaction(function () use ($data) {
+            $sale = Sale::create([
+                'invoice_number' => 'INV-'. now()->format('YmdHis') . '-' . Str::upper(Str::random(4)),
+                'customer_name' => $data['customer_name'] ?? null,
+                'payment_method' => $data['payment_method'],
+                'subtotal_price' => 0,
+                'discount_type' => $data['discount_type'] ?? null,
+                'discount_value' => (int) ($data['discount_value'] ?? 0),
+                'discount_amount' => 0,
+                'total_price' => 0,
             ]);
-        }
 
-        $sale->update(['total_price' => $total]);
+            $subtotalPrice = $this->syncSaleProducts($sale, $data['products']);
+            $discountAmount = $this->calculateDiscountAmount(
+                $data['discount_type'] ?? null,
+                (int) ($data['discount_value'] ?? 0),
+                $subtotalPrice,
+                'discount_value'
+            );
 
-        return new SaleResource($sale->load('products'));
+            $sale->update([
+                'subtotal_price' => $subtotalPrice,
+                'discount_type' => $data['discount_type'] ?? null,
+                'discount_value' => (int) ($data['discount_value'] ?? 0),
+                'discount_amount' => $discountAmount,
+                'total_price' => $subtotalPrice - $discountAmount,
+            ]);
+
+            return new SaleResource($sale->load('products'));
+        });
     }
 
     public function update(SaleRequest $request, Sale $sale)
     {
-        // kembalikan stok lama
-        foreach ($sale->products as $product) {
-            $product->increment('stok', $product->pivot->qty);
-        }
+        $data = $request->validated();
 
-        $sale->products()->detach();
-
-        $total = 0;
-
-        foreach ($request->products as $item) {
-            $product = Product::findOrFail($item['product_id']);
-
-            if ($product->stok < $item['qty']) {
-                return response()->json([
-                    'message' => "Stok {$product->name} tidak cukup"
-                ], 422);
+        return DB::transaction(function () use ($data, $sale) {
+            foreach ($sale->products as $product) {
+                $product->increment('stok', $product->pivot->qty);
             }
 
-            $subtotal = $product->price * $item['qty'];
-            $total += $subtotal;
+            $sale->products()->detach();
 
-            $product->decrement('stok', $item['qty']);
+            $subtotalPrice = $this->syncSaleProducts($sale, $data['products']);
+            $discountAmount = $this->calculateDiscountAmount(
+                $data['discount_type'] ?? null,
+                (int) ($data['discount_value'] ?? 0),
+                $subtotalPrice,
+                'discount_value'
+            );
 
-            $sale->products()->attach($product->id, [
-                'qty' => $item['qty'],
-                'price' => $product->price,
-                'subtotal' => $subtotal
+            $sale->update([
+                'customer_name' => $data['customer_name'] ?? null,
+                'payment_method' => $data['payment_method'],
+                'subtotal_price' => $subtotalPrice,
+                'discount_type' => $data['discount_type'] ?? null,
+                'discount_value' => (int) ($data['discount_value'] ?? 0),
+                'discount_amount' => $discountAmount,
+                'total_price' => $subtotalPrice - $discountAmount,
             ]);
-        }
 
-        $sale->update([
-            'customer_name' => $request->customer_name,
-            'payment_method' => $request->payment_method,
-            'total_price' => $total
-        ]);
-
-        return new SaleResource($sale->load('products'));
+            return new SaleResource($sale->load('products'));
+        });
     }
 
     public function destroy(Sale $sale)
@@ -209,14 +200,74 @@ class SaleController extends Controller
         try {
             Excel::import(new SaleImport, $request->file('file'));
             return response()->json([
-                'message'=> 'Data Service berhasil diimport!'
+                'message'=> 'Data penjualan berhasil diimport!'
             ]);
         } catch (\Exception $e) {
             return response()->json([
-                'message'=> 'Data Service gagal diimport! ',
+                'message'=> 'Data penjualan gagal diimport! ',
                 "error" => $e->getMessage()
             ], 400);
         }
+    }
+
+    private function syncSaleProducts(Sale $sale, array $items): int
+    {
+        $subtotalPrice = 0;
+
+        foreach ($items as $item) {
+            $product = Product::findOrFail($item['product_id']);
+
+            if ($product->stok < $item['qty']) {
+                throw ValidationException::withMessages([
+                    'products' => "Stok {$product->name} tidak cukup",
+                ]);
+            }
+
+            $subtotalBeforeDiscount = (int) $product->price * (int) $item['qty'];
+            $discountAmount = $this->calculateDiscountAmount(
+                $item['discount_type'] ?? null,
+                (int) ($item['discount_value'] ?? 0),
+                $subtotalBeforeDiscount,
+                'products.discount_value'
+            );
+            $subtotal = $subtotalBeforeDiscount - $discountAmount;
+            $subtotalPrice += $subtotal;
+
+            $product->decrement('stok', $item['qty']);
+
+            $sale->products()->attach($product->id, [
+                'qty' => $item['qty'],
+                'price' => $product->price,
+                'subtotal_before_discount' => $subtotalBeforeDiscount,
+                'discount_type' => $item['discount_type'] ?? null,
+                'discount_value' => (int) ($item['discount_value'] ?? 0),
+                'discount_amount' => $discountAmount,
+                'subtotal' => $subtotal,
+            ]);
+        }
+
+        return $subtotalPrice;
+    }
+
+    private function calculateDiscountAmount(?string $type, int $value, int $subtotal, string $field): int
+    {
+        if ($value <= 0 || $type === null) {
+            return 0;
+        }
+
+        $discountAmount = match ($type) {
+            'nominal' => $value,
+            'percent' => (int) round($subtotal * $value / 100),
+            default => 0,
+        };
+
+        if ($discountAmount > $subtotal) {
+            throw ValidationException::withMessages([
+                $field => 'Diskon tidak boleh lebih besar dari subtotal.',
+            ]);
+        }
+
+        return $discountAmount;
     }
 
 }

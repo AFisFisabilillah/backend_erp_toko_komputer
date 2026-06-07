@@ -45,6 +45,8 @@ class DashboardController extends Controller
 
         $revService = (clone $serviceQuery)->sum('total_cost');
         $revSale = (clone $saleQuery)->sum('total_price');
+        $grossSaleRevenue = (clone $saleQuery)->sum('subtotal_price');
+        $totalDiscountSales = (clone $saleQuery)->sum('discount_amount');
 
         $todayRevenue = Service::whereDate('created_at', Carbon::today())->sum('total_cost') +
             Sale::whereDate('created_at', Carbon::today())->sum('total_price');
@@ -55,7 +57,7 @@ class DashboardController extends Controller
         // --- RECENT ACTIVITIES (Merged from multiple tables) ---
         $recentSales = Sale::latest()->limit(2)->get()->map(fn($item) => [
             'id' => $item->id, 'type' => 'sale', 'title' => 'New Sale', 'description' => "Invoice $item->invoice_number",
-            'customer' => $item->customer_name, 'amount' => $item->total_price, 'status' => 'completed', 'time' => $item->created_at->diffForHumans()
+            'customer' => $item->customer_name, 'amount' => $item->total_price, 'discount' => $item->discount_amount, 'status' => 'completed', 'time' => $item->created_at->diffForHumans()
         ]);
 
         $recentServices = Service::latest()->limit(2)->get()->map(fn($item) => [
@@ -142,10 +144,15 @@ class DashboardController extends Controller
                     'today' => Sale::whereDate('created_at', Carbon::today())->count(),
                     'monthly' => Sale::whereMonth('created_at', Carbon::now()->month)->count(),
                     'averageValue' => $totalSales > 0 ? round($revSale / $totalSales) : 0,
+                    'grossRevenue' => (int) $grossSaleRevenue,
+                    'totalDiscount' => (int) $totalDiscountSales,
+                    'netRevenue' => (int) $revSale,
                     'byPaymentMethod' => $salesByPayment,
                     'recentSales' => Sale::latest()->limit(5)->get()->map(fn($s) => [
                         'invoice' => $s->invoice_number,
                         'customer' => $s->customer_name,
+                        'subtotal' => $s->subtotal_price,
+                        'discount' => $s->discount_amount,
                         'amount' => $s->total_price,
                         'payment' => $s->payment_method,
                         'time' => $s->created_at->diffForHumans()
